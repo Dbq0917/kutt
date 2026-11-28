@@ -96,13 +96,27 @@ async function update(match, update, methods) {
 }
 
 async function remove(user) {
-  const deletedUser = await knex("users").where("id", user.id).delete();
-  
-  if (env.REDIS_ENABLED) {
-    redis.remove.user(user);
-  }
-  
-  return !!deletedUser;
+  return knex.transaction(async function(trx) {
+    // links are cascade-deleted by the database, but their address-based
+    // cache entries would survive the TTL and keep redirecting, so enumerate
+    // the user's links before the delete and evict their cache keys
+    const links = env.REDIS_ENABLED
+      ? await trx("links")
+          .select("address", "domain_id")
+          .where("user_id", user.id)
+      : [];
+
+    const deletedUser = await trx("users").where("id", user.id).delete();
+
+    if (env.REDIS_ENABLED) {
+      await Promise.all([
+        redis.remove.user(user),
+        ...links.map(link => redis.remove.link(link))
+      ]);
+    }
+
+    return !!deletedUser;
+  });
 }
 
 const selectable_admin = [
