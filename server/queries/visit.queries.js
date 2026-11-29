@@ -5,7 +5,7 @@ const redis = require("../redis");
 const knex = require("../knex");
 const env = require("../env");
 
-async function add(params) {
+async function add(params, trx) {
   const data = {
     ...params,
     country: params.country.toLowerCase(),
@@ -15,7 +15,7 @@ async function add(params) {
   const nowUTC = new Date().toISOString();
   const truncatedNow = nowUTC.substring(0, 10) + " " + nowUTC.substring(11, 14) + "00:00";
 
-  return knex.transaction(async (trx) => {
+  const run = async (trx) => {
     // Create a subquery first that truncates the
     const subquery = trx("visits")
       .select("visits.*")
@@ -63,7 +63,12 @@ async function add(params) {
     }
 
     return visit;
-  });
+  };
+
+  // When a transaction is passed in, join it so that the visit
+  // and any sibling writes commit or roll back together.
+  if (trx) return run(trx);
+  return knex.transaction(run);
 }
 
 async function find(match, total) {

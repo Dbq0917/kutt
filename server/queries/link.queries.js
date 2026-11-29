@@ -291,8 +291,8 @@ async function update(match, update) {
   return updated_links;
 }
 
-function incrementVisit(match) {
-  return knex("links").where(match).increment("visit_count", 1);
+function incrementVisit(match, trx) {
+  return (trx || knex)("links").where(match).increment("visit_count", 1);
 }
 
 module.exports = {

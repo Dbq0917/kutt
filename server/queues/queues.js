@@ -13,21 +13,34 @@ const redis = {
 let visit;
 
 if (env.REDIS_ENABLED) {
-  visit = new Queue("visit", { redis });
+  visit = new Queue("visit", {
+    redis,
+    defaultJobOptions: {
+      attempts: 3,
+      backoff: { type: "exponential", delay: 1000 }
+    }
+  });
   visit.clean(5000, "completed");
   visit.process(6, path.resolve(__dirname, "visit.js"));
   visit.on("completed", job => job.remove());
-  
-  // TODO: handler error
-  // visit.on("error", function (error) {
-  //   console.log("error");
-  // });
+
+  visit.on("failed", function (job, error) {
+    console.error(
+      `Visit job ${job?.id} for link ${job?.data?.link?.id} failed ` +
+      `(attempt ${job?.attemptsMade}/${job?.opts?.attempts}):`,
+      error
+    );
+  });
 } else {
   const visitProcessor = require(path.resolve(__dirname, "visit.js"));
   visit = {
     add(data) {
       visitProcessor({ data }).catch(function(error) {
-        console.error("Add visit error: ", error);
+        console.error(
+          `Failed to record visit for link ${data?.link?.id}; ` +
+          "the visit was rolled back and is not counted:",
+          error
+        );
       });
     }
   }
