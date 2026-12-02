@@ -7,7 +7,7 @@ const fs = require("node:fs");
 const hbs = require("hbs");
 const ms = require("ms");
 
-const { ROLES } = require("../consts");
+const { DEFAULT_DOMAIN_KEY, ROLES } = require("../consts");
 const knexUtils = require("./knex");
 const knex = require("../knex");
 const env = require("../env");
@@ -66,11 +66,11 @@ function generateRandomPassword() {
   return [...crypto.randomBytes(length)].map(byte => String.fromCharCode((byte % 93) + 33)).join("");
 }
 
-async function generateId(query, domain_id) {
+async function generateId(query, domain_key) {
   const address = nanoid();
-  const link = await query.link.find({ address, domain_id });
+  const link = await query.link.find({ address, domain_key });
   if (link) {
-    return generateId(query, domain_id)
+    return generateId(query, domain_key)
   };
   return address;
 }
@@ -353,6 +353,18 @@ function removeWww(host) {
   return host?.replace("www.", "");
 };
 
+// Normalizes a custom domain address into the stable key used by the
+// links unique constraint. The default domain (no custom domain) is
+// represented by 0, so identical addresses on different domains never collide.
+function getDomainKey(domain) {
+  if (!domain) return DEFAULT_DOMAIN_KEY;
+
+  const normalized = removeWww(String(domain).trim().toLowerCase());
+  if (!normalized || normalized === env.DEFAULT_DOMAIN) return DEFAULT_DOMAIN_KEY;
+
+  return normalized;
+}
+
 /**
  * @param { ReturnType<import("express-useragent").default["parse"]> } agent
  * @returns {string}
@@ -456,6 +468,7 @@ module.exports = {
   generateRandomPassword,
   getCustomCSSFileNames,
   getDifferenceFunction,
+  getDomainKey,
   getInitStats,
   getShortURL,
   getSiteURL,

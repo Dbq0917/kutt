@@ -99,6 +99,7 @@ async function getAdmin(req, res) {
 async function create(req, res) {
   const { reuse, password, customurl, description, target, fetched_domain, expire_in } = req.body;
   const domain_id = fetched_domain ? fetched_domain.id : null;
+  const domain_key = utils.getDomainKey(fetched_domain?.address);
   
   const targetDomain = utils.removeWww(URL.parse(target).hostname);
   
@@ -107,14 +108,14 @@ async function create(req, res) {
       query.link.find({
         target,
         user_id: req.user.id,
-        domain_id
+        domain_key
       }),
     customurl &&
       query.link.find({
         address: customurl,
-        domain_id
+        domain_key
       }),
-    !customurl && utils.generateId(query, domain_id),
+    !customurl && utils.generateId(query, domain_key),
     validators.bannedDomain(targetDomain),
     validators.bannedHost(targetDomain)
   ]);
@@ -138,6 +139,8 @@ async function create(req, res) {
     password,
     address,
     domain_id,
+    domain: fetched_domain?.address,
+    domain_key,
     description,
     target,
     expire_in,
@@ -145,6 +148,20 @@ async function create(req, res) {
   });
 
   link.domain = fetched_domain?.address;
+
+  // Another request won the race and inserted the same (domain, address) first.
+  // Return the existing link instead of surfacing a unique-constraint error.
+  if (link.isConflict) {
+    delete link.isConflict;
+    if (req.isHTML) {
+      const shortURL = utils.getShortURL(link.address, link.domain);
+      return res.render("partials/shortener", {
+        link: shortURL.link,
+        url: shortURL.url,
+      });
+    }
+    return res.status(200).send(utils.sanitize.link({ ...link }));
+  }
   
   if (req.isHTML) {
     res.setHeader("HX-Trigger", "reloadMainTable");
@@ -208,13 +225,13 @@ async function edit(req, res) {
   const { address, target, description, expire_in, password } = req.body;
   
   const targetDomain = target && utils.removeWww(URL.parse(target).hostname);
-  const domain_id = link.domain_id || null;
+  const domain_key = link.domain_key || utils.getDomainKey(link.domain);
 
   const tasks = await Promise.all([
     address &&
       query.link.find({
         address,
-        domain_id
+        domain_key
       }),
     target && validators.bannedDomain(targetDomain),
     target && validators.bannedHost(targetDomain)
@@ -301,13 +318,13 @@ async function editAdmin(req, res) {
   const { address, target, description, expire_in, password } = req.body;
   
   const targetDomain = target && utils.removeWww(URL.parse(target).hostname);
-  const domain_id = link.domain_id || null;
+  const domain_key = link.domain_key || utils.getDomainKey(link.domain);
 
   const tasks = await Promise.all([
     address &&
       query.link.find({
         address,
-        domain_id
+        domain_key
       }),
     target && validators.bannedDomain(targetDomain),
     target && validators.bannedHost(targetDomain)
@@ -474,7 +491,7 @@ async function redirect(req, res, next) {
   const address = req.params.id.replace("+", "");
   const link = await query.link.find({
     address,
-    domain_id: domain ? domain.id : null
+    domain_key: utils.getDomainKey(domain?.address)
   });
 
   // 3. When no link, if has domain redirect to domain's homepage

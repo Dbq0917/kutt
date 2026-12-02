@@ -20,6 +20,12 @@ async function createLinkTable(knex) {
         .unsigned()
         .references("id")
         .inTable("domains");
+      // normalized domain key (0 for the default domain) paired with
+      // address to enforce uniqueness at the database level
+      table
+        .string("domain_key")
+        .notNullable()
+        .defaultTo("0");
       table.string("password");
       table.dateTime("expire_in");
       table.string("target", 2040).notNullable();
@@ -41,6 +47,9 @@ async function createLinkTable(knex) {
         .notNullable()
         .defaultTo(knex.fn.uuid());
       table.timestamps(false, true);
+      table.unique(["domain_key", "address"], {
+        indexName: "links_domain_key_address_unique"
+      });
     });
   }
 

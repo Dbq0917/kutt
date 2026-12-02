@@ -14,7 +14,7 @@ if (env.REDIS_ENABLED) {
 }
 
 const key = {
-  link: (address, domain_id) => `l:${address}:${domain_id || ""}`,
+  link: (address, domain_key) => `l:${address}:${domain_key ?? 0}`,
   domain: (address) => `d:${address}`,
   stats: (link_id) => `s:${link_id}`,
   host: (address) => `h:${address}`,
@@ -32,7 +32,7 @@ const remove = {
   },
   link: (link) => {
     if (!link) return;
-    return client.del(key.link(link.address, link.domain_id));
+    return client.del(key.link(link.address, link.domain_key));
   },
   user: (user) => {
     if (!user) return;
