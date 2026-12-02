@@ -11,11 +11,44 @@ const query = require("../queries");
 const utils = require("../utils");
 const knex = require("../knex");
 const env = require("../env");
+const expiryPolicy = require("../utils/expiry-policy");
 
 const dnsLookup = promisify(dns.lookup);
 
 const checkUser = (value, { req }) => !!req.user;
 const sanitizeCheckbox = value => value === true || value === "on" || value;
+
+// Shared by link creation and editing: the post-expiry policy and the custom
+// landing page URL used by the "landing" policy.
+const expiryPolicyValidators = [
+  body("expiry_policy")
+    .optional({ nullable: true, checkFalsy: true })
+    .customSanitizer(value => expiryPolicy.normalizeExpiryPolicy(value))
+    .custom(value => expiryPolicy.isValidExpiryPolicy(value))
+    .withMessage("Expiry policy is invalid. Use \"404\", \"410\" or \"landing\"."),
+  body("expiry_policy")
+    .optional({ nullable: true, checkFalsy: true })
+    .custom((value, { req }) => {
+      const policy = expiryPolicy.normalizeExpiryPolicy(value);
+      if (policy === expiryPolicy.EXPIRY_POLICY.LANDING) {
+        const target = req.body.expiry_target;
+        if (target === undefined || target === null || !String(target).trim()) {
+          return Promise.reject();
+        }
+      }
+      return true;
+    })
+    .withMessage("A landing page URL is required when the expiry policy is \"landing\"."),
+  body("expiry_target")
+    .optional({ nullable: true, checkFalsy: true })
+    .isString()
+    .trim()
+    .isLength({ min: 1, max: 2040 })
+    .withMessage("Expiry landing page URL must be between 1 and 2040 characters.")
+    .customSanitizer(utils.addProtocol)
+    .custom(value => utils.urlRegex.test(value) || /^(?!https?|ftp)(\w+:|\/\/)/.test(value))
+    .withMessage("Expiry landing page URL is not valid."),
+];
 
 const createLink = [
   body("target")
@@ -77,6 +110,7 @@ const createLink = [
     .custom(value => value >= ms("1m"))
     .withMessage("Expire time should be more than 1 minute.")
     .customSanitizer(value => utils.dateToUTC(addMilliseconds(new Date(), value))),
+  ...expiryPolicyValidators,
   body("domain")
     .optional({ nullable: true, checkFalsy: true })
     .customSanitizer(value => value === env.DEFAULT_DOMAIN ? null : value)
@@ -140,6 +174,7 @@ const editLink = [
     .custom(value => value >= ms("1m"))
     .withMessage("Expire time should be more than 1 minute.")
     .customSanitizer(value => utils.dateToUTC(addMilliseconds(new Date(), value))),
+  ...expiryPolicyValidators,
   body("description")
     .optional({ nullable: true, checkFalsy: true })
     .isString()
@@ -551,6 +586,7 @@ module.exports = {
   deleteUser,
   deleteUserByAdmin,
   editLink,
+  expiryPolicyValidators,
   getStats,
   login, 
   newPassword,

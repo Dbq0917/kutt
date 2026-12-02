@@ -375,6 +375,22 @@ module.exports = {
           description: {
             type: "string"
           },
+          expire_in: {
+            type: "string",
+            format: "date-time",
+            nullable: true
+          },
+          expiry_policy: {
+            type: "string",
+            enum: ["404", "410", "landing"],
+            default: "404",
+            description: "Destination after expire_in: the classic 404 flow, HTTP 410 Gone, or a redirect to expiry_target."
+          },
+          expiry_target: {
+            type: "string",
+            nullable: true,
+            description: "The owner's custom landing page URL, used when expiry_policy is \"landing\"."
+          },
           updated_at: {
             type: "string",
             format: "date-time"
@@ -529,6 +545,15 @@ module.exports = {
             type: "string",
             example: "2 minutes/hours/days"
           },
+          expiry_policy: {
+            type: "string",
+            enum: ["404", "410", "landing"],
+            default: "404"
+          },
+          expiry_target: {
+            type: "string",
+            description: "Required when expiry_policy is \"landing\"."
+          },
           password: {
             type: "string"
           },
@@ -566,6 +591,15 @@ module.exports = {
           expire_in: {
             type: "string",
             example: "2 minutes/hours/days"
+          },
+          expiry_policy: {
+            type: "string",
+            enum: ["404", "410", "landing"],
+            default: "404"
+          },
+          expiry_target: {
+            type: "string",
+            description: "Required when expiry_policy is \"landing\"."
           }
         }
       },

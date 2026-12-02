@@ -22,6 +22,13 @@ async function createLinkTable(knex) {
         .inTable("domains");
       table.string("password");
       table.dateTime("expire_in");
+      // What happens after expire_in: "404" (legacy), "410" (Gone) or
+      // "landing" (redirect to expiry_target, the customer's own page).
+      table
+        .string("expiry_policy", 16)
+        .notNullable()
+        .defaultTo("404");
+      table.string("expiry_target", 2040);
       table.string("target", 2040).notNullable();
       table
         .integer("user_id")

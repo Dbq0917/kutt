@@ -77,6 +77,33 @@
         </label>
       </div>
       <div>
+        <label class="{{#if errors.expiry_policy}}error{{/if}}">
+          After expiry:
+          <select
+            id="edit-expiry_policy-{{id}}"
+            name="expiry_policy"
+            hx-preserve="true"
+          >
+            <option value="404" {{#ifEquals expiry_policy "404"}}selected="selected"{{/ifEquals}}>404 - not found</option>
+            <option value="410" {{#ifEquals expiry_policy "410"}}selected="selected"{{/ifEquals}}>410 - gone</option>
+            <option value="landing" {{#ifEquals expiry_policy "landing"}}selected="selected"{{/ifEquals}}>Custom landing page</option>
+          </select>
+          {{#if errors.expiry_policy}}<p class="error">{{errors.expiry_policy}}</p>{{/if}}
+        </label>
+        <label class="{{#if errors.expiry_target}}error{{/if}}">
+          Landing page URL:
+          <input
+            id="edit-expiry_target-{{id}}"
+            name="expiry_target"
+            type="text"
+            placeholder="https://your-landing-page"
+            value="{{expiry_target}}"
+            hx-preserve="true"
+          />
+          {{#if errors.expiry_target}}<p class="error">{{errors.expiry_target}}</p>{{/if}}
+        </label>
+      </div>
+      <div>
         <button 
           type="button"
           onclick="

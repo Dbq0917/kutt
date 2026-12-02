@@ -8,6 +8,7 @@
     "start": "node server/server.js --production",
     "migrate": "knex migrate:latest",
     "migrate:make": "knex migrate:make",
+    "test": "node --test 'server/tests/**/*.test.js'",
     "docs:build": "cd docs/api && node generate && cd ../.."
   },
   "repository": {

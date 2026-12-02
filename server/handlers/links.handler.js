@@ -12,9 +12,60 @@ const query = require("../queries");
 const queue = require("../queues");
 const utils = require("../utils");
 const env = require("../env");
+const expiryPolicy = require("../utils/expiry-policy");
 
 const CustomError = utils.CustomError;
 const dnsLookup = promisify(dns.lookup);
+
+// Serve the post-expiry destination for an expired live link or an archived
+// snapshot. The record is always the exact (address, domain) match from the
+// redirect read path, so the fallback can never be triggered by another
+// address or by a new link that has taken the address.
+async function serveExpiredLink(req, res, record, domain) {
+  const outcome = expiryPolicy.resolveExpiryOutcome(record);
+
+  if (outcome.action === "gone") {
+    if (req.isHTML) {
+      return res.status(outcome.status).render("gone", {
+        title: "410 - Link is gone"
+      });
+    }
+    return res.status(outcome.status).json({
+      error: "This link has expired and is no longer available.",
+      status: outcome.status
+    });
+  }
+
+  if (outcome.action === "redirect") {
+    return res.redirect(outcome.location);
+  }
+
+  // Default policy keeps the original behaviour: custom-domain homepage when
+  // the domain has one, otherwise the 404 page (which answers with 404).
+  return res.redirect(domain?.homepage || "/404");
+}
+
+// Build the whitelisted PATCH fragment for the two expiry-policy fields.
+// Switching away from the landing policy clears the stored landing URL so a
+// stale page can never be served by a later "landing" selection.
+function buildExpiryPolicyUpdate(body) {
+  const update = {};
+
+  if (body.expiry_policy) {
+    const policy = expiryPolicy.normalizeExpiryPolicy(body.expiry_policy);
+    update.expiry_policy = policy;
+
+    if (policy !== expiryPolicy.EXPIRY_POLICY.LANDING) {
+      update.expiry_target = null;
+    } else if (body.expiry_target) {
+      update.expiry_target = expiryPolicy.normalizeExpiryTarget(body.expiry_target);
+    }
+  } else if (body.expiry_target) {
+    update.expiry_target = expiryPolicy.normalizeExpiryTarget(body.expiry_target);
+  }
+
+  return update;
+}
 
 async function get(req, res) {
   const { limit, skip } = req.context;
@@ -97,8 +148,23 @@ async function getAdmin(req, res) {
 };
 
 async function create(req, res) {
-  const { reuse, password, customurl, description, target, fetched_domain, expire_in } = req.body;
+  const {
+    reuse,
+    password,
+    customurl,
+    description,
+    target,
+    fetched_domain,
+    expire_in,
+    expiry_policy,
+    expiry_target
+  } = req.body;
   const domain_id = fetched_domain ? fetched_domain.id : null;
+  const normalizedExpiryPolicy = expiryPolicy.normalizeExpiryPolicy(expiry_policy);
+  const normalizedExpiryTarget =
+    normalizedExpiryPolicy === expiryPolicy.EXPIRY_POLICY.LANDING
+      ? expiryPolicy.normalizeExpiryTarget(expiry_target)
+      : null;
   
   const targetDomain = utils.removeWww(URL.parse(target).hostname);
   
@@ -141,6 +207,8 @@ async function create(req, res) {
     description,
     target,
     expire_in,
+    expiry_policy: normalizedExpiryPolicy,
+    expiry_target: normalizedExpiryTarget,
     user_id: req.user && req.user.id
   });
 
@@ -176,6 +244,8 @@ async function edit(req, res) {
     [req.body.target, "target"], 
     [req.body.description, "description"], 
     [req.body.expire_in, "expire_in"], 
+    [req.body.expiry_policy, "expiry_policy"],
+    [req.body.expiry_target, "expiry_target"],
     [req.body.password, "password"]
   ].forEach(([value, name]) => {
     if (!value) {
@@ -237,7 +307,8 @@ async function edit(req, res) {
       ...(description && { description }),
       ...(target && { target }),
       ...(expire_in && { expire_in }),
-      ...((password || password === null) && { password })
+      ...((password || password === null) && { password }),
+      ...buildExpiryPolicyUpdate(req.body)
     }
   );
 
@@ -269,6 +340,8 @@ async function editAdmin(req, res) {
     [req.body.target, "target"], 
     [req.body.description, "description"], 
     [req.body.expire_in, "expire_in"], 
+    [req.body.expiry_policy, "expiry_policy"],
+    [req.body.expiry_target, "expiry_target"],
     [req.body.password, "password"]
   ].forEach(([value, name]) => {
     if (!value) {
@@ -330,7 +403,8 @@ async function editAdmin(req, res) {
       ...(description && { description }),
       ...(target && { target }),
       ...(expire_in && { expire_in }),
-      ...((password || password === null) && { password })
+      ...((password || password === null) && { password }),
+      ...buildExpiryPolicyUpdate(req.body)
     }
   );
 
@@ -477,9 +551,22 @@ async function redirect(req, res, next) {
     domain_id: domain ? domain.id : null
   });
 
-  // 3. When no link, if has domain redirect to domain's homepage
-  // otherwise redirect to 404
+  // 3. No live link: fall back to the archived snapshot of the last link that
+  //    owned this exact address/domain. The cleanup job deletes expired live
+  //    rows (releasing the address for new links) but keeps the archive, so
+  //    the old link's post-expiry policy still resolves here.
   if (!link) {
+    const archivedLink = await query.linkArchive.find({
+      address,
+      domain_id: domain ? domain.id : null
+    });
+
+    if (archivedLink) {
+      return serveExpiredLink(req, res, archivedLink, domain);
+    }
+
+    // No live or archived link: if the host is a custom domain with a
+    // homepage, send visitors there; otherwise show the 404 page.
     return res.redirect(domain?.homepage || "/404");
   }
 
@@ -488,7 +575,14 @@ async function redirect(req, res, next) {
     return res.redirect("/banned");
   }
 
-  // 5. If wants to see link info, then redirect
+  // 5. Expiry is enforced on the read path too, so the original target is cut
+  //    immediately at expire_in instead of waiting for the 30-second cleanup.
+  //    The link's own policy decides 404 / 410 / custom landing page.
+  if (expiryPolicy.isLinkExpired(link)) {
+    return serveExpiredLink(req, res, link, domain);
+  }
+
+  // 6. If wants to see link info, then redirect
   const isRequestingInfo = /.*\+$/gi.test(req.params.id);
   if (isRequestingInfo && !link.password) {
     if (req.isHTML) {
@@ -502,7 +596,7 @@ async function redirect(req, res, next) {
     return res.send({ target: link.target });
   }
 
-  // 6. If link is protected, redirect to password page
+  // 7. If link is protected, redirect to password page
   if (link.password) {
     if ("authorization" in req.headers) {
       const auth = req.headers.authorization;
@@ -528,7 +622,7 @@ async function redirect(req, res, next) {
     return;
   }
 
-  // 7. Create link visit
+  // 8. Create link visit
   const isBot = isbot(req.headers["user-agent"]);
   if (link.user_id && !isBot) {
     queue.visit.add({
@@ -540,7 +634,7 @@ async function redirect(req, res, next) {
     });
   }
 
-  // 8. Redirect to target
+  // 9. Redirect to target
   return res.redirect(link.target);
 };
 

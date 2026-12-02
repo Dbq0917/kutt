@@ -4,6 +4,7 @@ const utils = require("../utils");
 const redis = require("../redis");
 const knex = require("../knex");
 const env = require("../env");
+const { DEFAULT_EXPIRY_POLICY } = require("../utils/expiry-policy");
 
 const CustomError = utils.CustomError;
 
@@ -17,6 +18,8 @@ const selectable = [
   "links.password",
   "links.description",
   "links.expire_in",
+  "links.expiry_policy",
+  "links.expiry_target",
   "links.target",
   "links.visit_count",
   "links.user_id",
@@ -215,6 +218,8 @@ async function create(params) {
       address: params.address,
       description: params.description || null,
       expire_in: params.expire_in || null,
+      expiry_policy: params.expiry_policy || DEFAULT_EXPIRY_POLICY,
+      expiry_target: params.expiry_target || null,
       target: params.target
     },
     "*"

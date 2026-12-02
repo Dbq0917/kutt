@@ -133,6 +133,32 @@
           {{#if errors.description}}<p class="error">{{errors.description}}</p>{{/if}}
         </label>
       </div>
+      <div class="advanced-input-wrapper">
+        <label class="{{#if errors.expiry_policy}}error{{/if}}">
+          After expiry:
+          <select
+            id="expiry_policy"
+            name="expiry_policy"
+            hx-preserve="true"
+          >
+            <option value="404">404 - not found (default)</option>
+            <option value="410">410 - gone</option>
+            <option value="landing">Custom landing page</option>
+          </select>
+          {{#if errors.expiry_policy}}<p class="error">{{errors.expiry_policy}}</p>{{/if}}
+        </label>
+        <label class="{{#if errors.expiry_target}}error{{/if}}">
+          Landing page URL:
+          <input
+            type="text"
+            id="expiry_target"
+            name="expiry_target"
+            placeholder="https://your-landing-page"
+            hx-preserve="true"
+          />
+          {{#if errors.expiry_target}}<p class="error">{{errors.expiry_target}}</p>{{/if}}
+        </label>
+      </div>
     </section>
   </form>
 </main>
